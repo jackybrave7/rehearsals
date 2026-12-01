@@ -6,6 +6,10 @@ import { requirePlatformAdmin } from './platformAdmin.js';
 import { getRegistrationMode } from './platformSettings.js';
 import { listUserBroadcastEngagement, type UserBroadcastEngagement } from './broadcastTracking.js';
 import { listUserDripEngagement, type UserDripEngagement } from './dripEmailTracking.js';
+import {
+  explainOnboardingDripQueueForUser,
+  type OnboardingDripQueueExplain,
+} from './onboardingDripQueueExplain.js';
 import type { TheaterAccessRole } from './authTypes.js';
 import {
   listOnboardingEventsForUser,
@@ -70,6 +74,7 @@ export interface AdminUserDetail extends AdminUserSummary {
   broadcastEngagement: UserBroadcastEngagement[];
   dripEngagement: UserDripEngagement[];
   onboardingEvents: UserOnboardingEventRow[];
+  dripQueue: OnboardingDripQueueExplain | null;
 }
 
 export interface PlatformStats {
@@ -445,6 +450,7 @@ export function collectAdminUserDetail(
     broadcastEngagement: listUserBroadcastEngagement(userId, db),
     dripEngagement: listUserDripEngagement(userId, db),
     onboardingEvents: listOnboardingEventsForUser(db, userId),
+    dripQueue: explainOnboardingDripQueueForUser(userId, db),
   };
 }
 

@@ -150,12 +150,37 @@ export interface UserDripEngagement {
   clicks: Array<{ url: string; clickedAt: string }>;
 }
 
+export type DripStepQueueStatus =
+  | 'sent'
+  | 'next'
+  | 'waiting_delay'
+  | 'skipped_condition'
+  | 'blocked_queue';
+
+export interface DripStepQueueRow {
+  stepId: string;
+  title: string;
+  subject: string;
+  status: DripStepQueueStatus;
+  detail: string;
+}
+
+export interface OnboardingDripQueueExplain {
+  eligible: boolean;
+  blockers: string[];
+  lastSentAt: string | null;
+  actorCount: number;
+  nextStepTitle: string | null;
+  steps: DripStepQueueRow[];
+}
+
 export interface AdminUserDetail extends AdminUserSummary {
   generatedAt: string;
   theaters: AdminUserTheaterStats[];
   broadcastEngagement: UserBroadcastEngagement[];
   dripEngagement: UserDripEngagement[];
   onboardingEvents: UserOnboardingEvent[];
+  dripQueue?: OnboardingDripQueueExplain | null;
 }
 
 export type BroadcastSubscriptionFilter = 'all' | 'free' | 'pro';

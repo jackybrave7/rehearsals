@@ -145,7 +145,8 @@ export function getUserSetupStepProgress(db: AppDatabase, userId: string): UserS
 
   const doneById: Record<ChecklistStepId, boolean> = {
     theater: hasTheater,
-    actors: actors >= 1,
+    /** Письмо «Участники» просит минимум двоих — одного человека не считаем «готово». */
+    actors: actors >= 2,
     play: plays >= 1,
     scenes: scenes >= 3,
     cast: castCount >= 1,

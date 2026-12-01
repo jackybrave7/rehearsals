@@ -477,6 +477,55 @@ export function AdminUserDetailPage() {
             <p className="mb-4 text-sm text-muted">
               Ручные рассылки и автоматические письма цепочки онбординга с отслеживанием открытий и кликов.
             </p>
+            {detail.dripQueue ? (
+              <div className="mb-4 rounded-xl border border-gold/15 bg-black/20 p-4 text-sm">
+                <p className="font-medium text-white">Очередь цепочки</p>
+                {!detail.dripQueue.eligible ? (
+                  <p className="mt-1 text-amber-200">{detail.dripQueue.blockers.join(' · ')}</p>
+                ) : (
+                  <p className="mt-1 text-muted">
+                    Следующее:{' '}
+                    <span className="text-white">{detail.dripQueue.nextStepTitle ?? '—'}</span>
+                    {detail.dripQueue.lastSentAt
+                      ? ` · последнее письмо ${format(parseISO(detail.dripQueue.lastSentAt), 'd MMM, HH:mm', { locale: ru })}`
+                      : ''}
+                    {detail.dripQueue.actorCount > 0
+                      ? ` · участников в театре: ${detail.dripQueue.actorCount}`
+                      : ''}
+                  </p>
+                )}
+                <ul className="mt-3 max-h-48 space-y-1.5 overflow-y-auto text-xs">
+                  {detail.dripQueue.steps.map((step) => (
+                    <li key={step.stepId} className="text-muted">
+                      <span className="text-white/90">{step.title}</span>
+                      {' — '}
+                      <span
+                        className={
+                          step.status === 'skipped_condition'
+                            ? 'text-amber-200'
+                            : step.status === 'next'
+                              ? 'text-emerald-300'
+                              : step.status === 'waiting_delay'
+                                ? 'text-sky-200'
+                                : ''
+                        }
+                      >
+                        {step.status === 'sent'
+                          ? 'отправлено'
+                          : step.status === 'next'
+                            ? 'следующее'
+                            : step.status === 'waiting_delay'
+                              ? 'ждём задержку'
+                              : step.status === 'skipped_condition'
+                                ? 'пропущено'
+                                : 'в очереди'}
+                      </span>
+                      {step.detail ? <span className="block text-muted">{step.detail}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {emailHistory.length === 0 ? (
               <p className="text-sm text-muted">Пользователь ещё не получал писем с отслеживанием.</p>
             ) : (
