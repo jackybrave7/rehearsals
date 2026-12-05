@@ -783,8 +783,8 @@ export function SettingsPage() {
               <div className="space-y-4 rounded-2xl border border-gold/10 bg-surface/40 p-5">
                 {theaterReminders.enabled && telegramStatus.remindersSchedulerActive ? (
                   <p className="text-sm text-emerald-300/90">
-                    Планировщик активен — проверка каждые {telegramStatus.reminderTickMinutes} мин, окно отправки{' '}
-                    {telegramStatus.reminderWindowMinutes} мин
+                    Планировщик активен — проверка каждые {telegramStatus.reminderTickMinutes} мин.
+                    Если момент пропущен, напоминание досылается до начала репетиции.
                     {telegramStatus.botUsername ? (
                       <>
                         {' '}

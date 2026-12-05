@@ -146,52 +146,82 @@ export function parseRehearsalStartUtc(
   );
 }
 
-function localDateString(now: Date, utcOffsetHours: number): string {
-  const shifted = new Date(now.getTime() + utcOffsetHours * 60 * 60 * 1000);
-  const y = shifted.getUTCFullYear();
-  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(shifted.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+/** Момент, с которого напоминание уже пора отправить (до начала репетиции). */
+export function reminderTriggerMs(
+  type: ReminderType,
+  date: string,
+  startTime: string,
+  utcOffsetHours = DEFAULT_REHEARSAL_UTC_OFFSET_HOURS,
+  morningHour = DEFAULT_REMINDER_MORNING_HOUR
+): number {
+  const start = parseRehearsalStartUtc(date, startTime, utcOffsetHours);
+  if (type === 'day_before') return start.getTime() - 24 * 60 * 60 * 1000;
+  if (type === 'two_hours') return start.getTime() - 2 * 60 * 60 * 1000;
+  const [year, month, day] = date.split('-').map(Number);
+  const hour = morningHour ?? DEFAULT_REMINDER_MORNING_HOUR;
+  return Date.UTC(year, month - 1, day, hour - utcOffsetHours, 0, 0, 0);
 }
 
-function localMinutesSinceMidnight(now: Date, utcOffsetHours: number): number {
-  const shifted = new Date(now.getTime() + utcOffsetHours * 60 * 60 * 1000);
-  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
-}
-
-function isOffsetReminderDue(
-  rehearsalStart: Date,
-  offsetHours: number,
-  now: Date,
-  windowMinutes: number
-): boolean {
-  const targetMs = rehearsalStart.getTime() - offsetHours * 60 * 60 * 1000;
-  const nowMs = now.getTime();
-  return nowMs >= targetMs && nowMs < targetMs + windowMinutes * 60 * 1000;
-}
-
+/**
+ * Напоминание пора отправить: момент наступил и репетиция ещё не началась.
+ * Узкое окно в несколько минут больше не используется — пропущенный тик досылается позже.
+ * `windowMinutes` оставлен в сигнатуре для совместимости вызовов.
+ */
 export function isReminderTypeDue(
   type: ReminderType,
   date: string,
   startTime: string,
   now: Date,
-  windowMinutes: number,
+  _windowMinutes: number,
   utcOffsetHours = DEFAULT_REHEARSAL_UTC_OFFSET_HOURS,
   morningHour = DEFAULT_REMINDER_MORNING_HOUR
 ): boolean {
-  const rehearsalStart = parseRehearsalStartUtc(date, startTime, utcOffsetHours);
+  const startMs = parseRehearsalStartUtc(date, startTime, utcOffsetHours).getTime();
+  const triggerMs = reminderTriggerMs(type, date, startTime, utcOffsetHours, morningHour);
+  const nowMs = now.getTime();
+  return nowMs >= triggerMs && nowMs < startMs;
+}
 
-  if (type === 'day_before') {
-    return isOffsetReminderDue(rehearsalStart, 24, now, windowMinutes);
-  }
-  if (type === 'two_hours') {
-    return isOffsetReminderDue(rehearsalStart, 2, now, windowMinutes);
-  }
+/** Одно актуальное напоминание: самое позднее из уже наступивших и ещё не отправленных. */
+export function pickReminderTypeToSend(
+  types: ReminderType[],
+  sent: RehearsalReminderSent[] | undefined,
+  actorId: string,
+  date: string,
+  startTime: string,
+  now: Date,
+  utcOffsetHours = DEFAULT_REHEARSAL_UTC_OFFSET_HOURS,
+  morningHour = DEFAULT_REMINDER_MORNING_HOUR
+): ReminderType | null {
+  const due = types.filter(
+    (type) =>
+      !hasReminderBeenSent(sent, type, actorId) &&
+      isReminderTypeDue(type, date, startTime, now, 0, utcOffsetHours, morningHour)
+  );
+  if (due.length === 0) return null;
+  return due.reduce((latest, type) =>
+    reminderTriggerMs(type, date, startTime, utcOffsetHours, morningHour) >
+    reminderTriggerMs(latest, date, startTime, utcOffsetHours, morningHour)
+      ? type
+      : latest
+  );
+}
 
-  if (localDateString(now, utcOffsetHours) !== date) return false;
-  const startMinutes = (morningHour ?? DEFAULT_REMINDER_MORNING_HOUR) * 60;
-  const nowMinutes = localMinutesSinceMidnight(now, utcOffsetHours);
-  return nowMinutes >= startMinutes && nowMinutes < startMinutes + windowMinutes;
+/** Более ранние типы, которые уже не нужно слать отдельно, если ушло более позднее. */
+export function supersededReminderTypes(
+  picked: ReminderType,
+  types: ReminderType[],
+  date: string,
+  startTime: string,
+  utcOffsetHours = DEFAULT_REHEARSAL_UTC_OFFSET_HOURS,
+  morningHour = DEFAULT_REMINDER_MORNING_HOUR
+): ReminderType[] {
+  const pickedMs = reminderTriggerMs(picked, date, startTime, utcOffsetHours, morningHour);
+  return types.filter(
+    (type) =>
+      type !== picked &&
+      reminderTriggerMs(type, date, startTime, utcOffsetHours, morningHour) <= pickedMs
+  );
 }
 
 export function isRehearsalInFuture(

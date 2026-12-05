@@ -9,7 +9,8 @@ import {
   hasAnyActorReminderBeenSent,
   hasReminderBeenSent,
   isRehearsalInFuture,
-  isReminderTypeDue,
+  pickReminderTypeToSend,
+  supersededReminderTypes,
   resolveTheaterReminderSettings,
   type RehearsalReminderSent,
   type ReminderType,
@@ -103,23 +104,19 @@ async function processRehearsalReminder(
     const chatId = actor?.telegramChatId?.trim();
     if (!chatId) continue;
 
-    for (const reminderType of reminderTypes) {
-      if (
-        !isReminderTypeDue(
-          reminderType,
-          date,
-          startTime,
-          now,
-          WINDOW_MINUTES,
-          utcOffsetHours,
-          morningHour
-        )
-      ) {
-        continue;
-      }
+    const reminderType = pickReminderTypeToSend(
+      reminderTypes,
+      rehearsal.remindersSent,
+      actorId,
+      date,
+      startTime,
+      now,
+      utcOffsetHours,
+      morningHour
+    );
+    if (!reminderType) continue;
 
-      if (hasReminderBeenSent(rehearsal.remindersSent, reminderType, actorId)) continue;
-
+    {
       const rsvpStatus = rehearsal.rsvp?.[actorId];
       const isRepeat = hasAnyActorReminderBeenSent(rehearsal.remindersSent, actorId);
       const useShortMessage = isRepeat || Boolean(rsvpStatus);
@@ -154,6 +151,24 @@ async function processRehearsalReminder(
         };
         appendReminderSent(db, rehearsal.id, rsvpEntry);
         rehearsal.remindersSent = [...(rehearsal.remindersSent ?? []), rsvpEntry];
+      }
+
+      for (const skipped of supersededReminderTypes(
+        reminderType,
+        reminderTypes,
+        date,
+        startTime,
+        utcOffsetHours,
+        morningHour
+      )) {
+        if (hasReminderBeenSent(rehearsal.remindersSent, skipped, actorId)) continue;
+        const skippedEntry: RehearsalReminderSent = {
+          kind: skipped,
+          at: now.toISOString(),
+          actorId,
+        };
+        appendReminderSent(db, rehearsal.id, skippedEntry);
+        rehearsal.remindersSent = [...(rehearsal.remindersSent ?? []), skippedEntry];
       }
     }
   }
