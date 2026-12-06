@@ -33,7 +33,12 @@ import { resolveSceneTimingSettings } from '../utils/sceneTiming';
 import { buildSceneWorkHistory } from '../utils/sceneRehearsalHistory';
 import { buildPlayReadinessReport, heatLevelColors, heatLevelLabel } from '../utils/sceneReadiness';
 import { buildSceneMemorizationSummary } from '../utils/sceneMemorizationReadiness';
-import { sceneMatchesCharacterFilter, sceneMatchesSearch } from '../utils/sceneFilters';
+import {
+  countScenesByStatus,
+  sceneMatchesCharacterFilter,
+  sceneMatchesSearch,
+  toggleExclusiveFilter,
+} from '../utils/sceneFilters';
 
 const statusLabels: Record<SceneStatus, string> = {
   not_started: 'Не начата',
@@ -165,17 +170,39 @@ export function ScenesPage() {
 
   const sorted = [...playScenes].sort(compareScenesByScriptOrder);
 
-  const statusCounts = useMemo(() => {
-    const counts: Record<SceneStatus, number> = {
-      not_started: 0,
-      in_progress: 0,
-      ready: 0,
-    };
-    for (const scene of sorted) {
-      counts[scene.status] += 1;
+  const scenesForStatusCounts = useMemo(() => {
+    let result = sorted;
+    if (searchQuery.trim()) {
+      result = result.filter((scene) => sceneMatchesSearch(state, scene, searchQuery));
     }
-    return counts;
-  }, [sorted]);
+    if (priorityFilter.size > 0) {
+      result = result.filter((scene) => priorityFilter.has(scene.priority ?? 'medium'));
+    }
+    if (actFilter.size > 0) {
+      result = result.filter((scene) => actFilter.has(getSceneActGroup(scene)));
+    }
+    if (characterFilter.size > 0) {
+      result = result.filter((scene) =>
+        sceneMatchesCharacterFilter(scene, characterFilter, {
+          onlySelected: characterFilterOnlySelected,
+        })
+      );
+    }
+    return result;
+  }, [
+    sorted,
+    state,
+    searchQuery,
+    priorityFilter,
+    actFilter,
+    characterFilter,
+    characterFilterOnlySelected,
+  ]);
+
+  const statusCounts = useMemo(
+    () => countScenesByStatus(scenesForStatusCounts),
+    [scenesForStatusCounts]
+  );
 
   const readinessBySceneId = useMemo(() => {
     if (!state.activePlayId) return new Map<string, ReturnType<typeof buildPlayReadinessReport>['items'][number]>();
@@ -183,17 +210,46 @@ export function ScenesPage() {
     return new Map(report.items.map((item) => [item.scene.id, item]));
   }, [state, state.activePlayId]);
 
+  const scenesForPriorityCounts = useMemo(() => {
+    let result = sorted;
+    if (searchQuery.trim()) {
+      result = result.filter((scene) => sceneMatchesSearch(state, scene, searchQuery));
+    }
+    if (statusFilter.size > 0) {
+      result = result.filter((scene) => statusFilter.has(scene.status));
+    }
+    if (actFilter.size > 0) {
+      result = result.filter((scene) => actFilter.has(getSceneActGroup(scene)));
+    }
+    if (characterFilter.size > 0) {
+      result = result.filter((scene) =>
+        sceneMatchesCharacterFilter(scene, characterFilter, {
+          onlySelected: characterFilterOnlySelected,
+        })
+      );
+    }
+    return result;
+  }, [
+    sorted,
+    state,
+    searchQuery,
+    statusFilter,
+    actFilter,
+    characterFilter,
+    characterFilterOnlySelected,
+  ]);
+
   const priorityCounts = useMemo(() => {
     const counts: Record<ScenePriority, number> = {
       high: 0,
       medium: 0,
       low: 0,
     };
-    for (const scene of sorted) {
+    for (const scene of scenesForPriorityCounts) {
       counts[scene.priority ?? 'medium'] += 1;
     }
     return counts;
-  }, [sorted]);
+  }, [scenesForPriorityCounts]);
 
   const roleSceneCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -218,14 +274,43 @@ export function ScenesPage() {
     return Array.from(groups);
   }, [sorted]);
 
+  const scenesForActCounts = useMemo(() => {
+    let result = sorted;
+    if (searchQuery.trim()) {
+      result = result.filter((scene) => sceneMatchesSearch(state, scene, searchQuery));
+    }
+    if (statusFilter.size > 0) {
+      result = result.filter((scene) => statusFilter.has(scene.status));
+    }
+    if (priorityFilter.size > 0) {
+      result = result.filter((scene) => priorityFilter.has(scene.priority ?? 'medium'));
+    }
+    if (characterFilter.size > 0) {
+      result = result.filter((scene) =>
+        sceneMatchesCharacterFilter(scene, characterFilter, {
+          onlySelected: characterFilterOnlySelected,
+        })
+      );
+    }
+    return result;
+  }, [
+    sorted,
+    state,
+    searchQuery,
+    statusFilter,
+    priorityFilter,
+    characterFilter,
+    characterFilterOnlySelected,
+  ]);
+
   const actSceneCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const scene of sorted) {
+    for (const scene of scenesForActCounts) {
       const group = getSceneActGroup(scene);
       counts.set(group, (counts.get(group) ?? 0) + 1);
     }
     return counts;
-  }, [sorted]);
+  }, [scenesForActCounts]);
 
   const filteredScenes = useMemo(() => {
     let result = sorted;
@@ -272,12 +357,7 @@ export function ScenesPage() {
   const groupedScenes = groupScenesByAct(filteredScenes);
 
   const toggleStatusFilter = (status: SceneStatus) => {
-    setStatusFilter((prev) => {
-      const next = new Set(prev);
-      if (next.has(status)) next.delete(status);
-      else next.add(status);
-      return next;
-    });
+    setStatusFilter((prev) => toggleExclusiveFilter(prev, status));
   };
 
   const clearStatusFilter = () => setStatusFilter(new Set());
@@ -512,7 +592,7 @@ export function ScenesPage() {
                   : 'bg-white/5 text-muted hover:bg-white/10 hover:text-white'
               }`}
             >
-              Все ({sorted.length})
+              Все ({scenesForStatusCounts.length})
             </button>
             {statusFilterOrder.map((status) => {
               const selected = statusFilter.has(status);
@@ -521,10 +601,11 @@ export function ScenesPage() {
                 <button
                   key={status}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => toggleStatusFilter(status)}
                   className={`rounded-full px-3 py-1 text-xs transition-colors ${
                     selected
-                      ? `${statusColors[status]} ring-1 ring-white/10`
+                      ? 'bg-gold/20 text-gold-light ring-1 ring-gold/30'
                       : 'bg-white/5 text-muted hover:bg-white/10 hover:text-white'
                   }`}
                 >
