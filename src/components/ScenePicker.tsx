@@ -9,9 +9,9 @@ import {
   countScenesByRole,
   countScenesByStatus,
   sceneMatchesFilters,
-  sceneStatusColors,
   sceneStatusFilterOrder,
   sceneStatusLabels,
+  toggleExclusiveFilter,
 } from '../utils/sceneFilters';
 import type { SceneReadinessItem } from '../utils/sceneReadiness';
 import { heatLevelColors, heatLevelLabel } from '../utils/sceneReadiness';
@@ -70,14 +70,52 @@ export function ScenePicker({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const grouped = useMemo(() => groupScenesByAct(scenes), [scenes]);
-  const statusCounts = useMemo(() => countScenesByStatus(scenes), [scenes]);
+  const scenesForStatusCounts = useMemo(
+    () =>
+      scenes.filter((scene) => {
+        if (
+          !sceneMatchesFilters(scene, query, new Set(), characterFilter, {
+            onlySelected: characterFilterOnlySelected,
+          })
+        ) {
+          return false;
+        }
+        if (priorityFilter.size > 0 && !priorityFilter.has(scene.priority ?? 'medium')) {
+          return false;
+        }
+        if (actFilter.size > 0 && !actFilter.has(getSceneActGroup(scene))) {
+          return false;
+        }
+        return true;
+      }),
+    [scenes, query, priorityFilter, actFilter, characterFilter, characterFilterOnlySelected]
+  );
+  const statusCounts = useMemo(
+    () => countScenesByStatus(scenesForStatusCounts),
+    [scenesForStatusCounts]
+  );
+  const scenesForPriorityCounts = useMemo(
+    () =>
+      scenes.filter((scene) => {
+        if (
+          !sceneMatchesFilters(scene, query, statusFilter, characterFilter, {
+            onlySelected: characterFilterOnlySelected,
+          })
+        ) {
+          return false;
+        }
+        if (actFilter.size > 0 && !actFilter.has(getSceneActGroup(scene))) return false;
+        return true;
+      }),
+    [scenes, query, statusFilter, actFilter, characterFilter, characterFilterOnlySelected]
+  );
   const priorityCounts = useMemo(() => {
     const counts: Record<ScenePriority, number> = { high: 0, medium: 0, low: 0 };
-    for (const scene of scenes) {
+    for (const scene of scenesForPriorityCounts) {
       counts[scene.priority ?? 'medium'] += 1;
     }
     return counts;
-  }, [scenes]);
+  }, [scenesForPriorityCounts]);
   const actGroups = useMemo(() => {
     const groups = new Set<string>();
     for (const scene of scenes) {
@@ -85,14 +123,31 @@ export function ScenePicker({
     }
     return Array.from(groups);
   }, [scenes]);
+  const scenesForActCounts = useMemo(
+    () =>
+      scenes.filter((scene) => {
+        if (
+          !sceneMatchesFilters(scene, query, statusFilter, characterFilter, {
+            onlySelected: characterFilterOnlySelected,
+          })
+        ) {
+          return false;
+        }
+        if (priorityFilter.size > 0 && !priorityFilter.has(scene.priority ?? 'medium')) {
+          return false;
+        }
+        return true;
+      }),
+    [scenes, query, statusFilter, priorityFilter, characterFilter, characterFilterOnlySelected]
+  );
   const actSceneCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const scene of scenes) {
+    for (const scene of scenesForActCounts) {
       const group = getSceneActGroup(scene);
       counts.set(group, (counts.get(group) ?? 0) + 1);
     }
     return counts;
-  }, [scenes]);
+  }, [scenesForActCounts]);
   const roleSceneCounts = useMemo(
     () => countScenesByRole(scenes, characterRoles),
     [scenes, characterRoles]
@@ -185,12 +240,7 @@ export function ScenePicker({
   const clearAll = () => onChange([]);
 
   const toggleStatusFilter = (status: SceneStatus) => {
-    setStatusFilter((prev) => {
-      const next = new Set(prev);
-      if (next.has(status)) next.delete(status);
-      else next.add(status);
-      return next;
-    });
+    setStatusFilter((prev) => toggleExclusiveFilter(prev, status));
   };
 
   const togglePriorityFilter = (priority: ScenePriority) => {
@@ -293,7 +343,7 @@ export function ScenePicker({
               : 'bg-white/5 text-muted hover:bg-white/10 hover:text-white'
           }`}
         >
-          Все ({scenes.length})
+          Все ({scenesForStatusCounts.length})
         </button>
         {sceneStatusFilterOrder.map((status) => {
           const selected = statusFilter.has(status);
@@ -302,10 +352,11 @@ export function ScenePicker({
             <button
               key={status}
               type="button"
+              aria-pressed={selected}
               onClick={() => toggleStatusFilter(status)}
               className={`rounded-full px-3 py-1 text-xs transition-colors ${
                 selected
-                  ? `${sceneStatusColors[status]} ring-1 ring-white/10`
+                  ? 'bg-gold/20 text-gold-light ring-1 ring-gold/30'
                   : 'bg-white/5 text-muted hover:bg-white/10 hover:text-white'
               }`}
             >

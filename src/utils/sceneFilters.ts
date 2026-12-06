@@ -67,9 +67,18 @@ export function countScenesByStatus(scenes: Scene[]): Record<SceneStatus, number
     ready: 0,
   };
   for (const scene of scenes) {
-    counts[scene.status] += 1;
+    if (scene.status in counts) counts[scene.status] += 1;
   }
   return counts;
+}
+
+/**
+ * Один статус за раз: повторный клик по уже выбранному снимает фильтр («Все»).
+ * Несколько статусов сразу прятали сцены «В работе», когда «Не начата» оставалась включённой.
+ */
+export function toggleExclusiveFilter<T>(current: Set<T>, value: T): Set<T> {
+  if (current.size === 1 && current.has(value)) return new Set();
+  return new Set([value]);
 }
 
 export function countScenesByRole(scenes: Scene[], characterRoles: PlayRole[]): Map<string, number> {
