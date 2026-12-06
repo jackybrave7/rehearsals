@@ -49,14 +49,30 @@ if "%SKIP_GIT%"=="0" (
   )
 ) else (
   echo [git] Skipped ^(--skip-git^)
+  git fetch origin >nul 2>&1
+  for /f "delims=" %%B in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set "GIT_BRANCH=%%B"
   for /f "delims=" %%H in ('git rev-parse HEAD 2^>nul') do set "LOCAL_HEAD=%%H"
-  for /f "tokens=1" %%H in ('git ls-remote origin HEAD 2^>nul') do set "REMOTE_HEAD=%%H"
+  for /f "delims=" %%H in ('git rev-parse origin/!GIT_BRANCH! 2^>nul') do set "REMOTE_HEAD=%%H"
   if defined LOCAL_HEAD if defined REMOTE_HEAD if not "!LOCAL_HEAD!"=="!REMOTE_HEAD!" (
     echo.
-    echo WARNING: local is ahead of origin — server will NOT get your latest code.
-    echo   local:  !LOCAL_HEAD:~0,7!
-    echo   remote: !REMOTE_HEAD:~0,7!
-    echo Run without --skip-git, or: git push origin HEAD
+    git merge-base --is-ancestor HEAD origin/!GIT_BRANCH! >nul 2>&1
+    if not errorlevel 1 (
+      echo WARNING: this PC is behind origin/!GIT_BRANCH!.
+      echo   Server deploys GitHub !REMOTE_HEAD:~0,7!, which is newer than this folder.
+      echo   Next deploy.bat without --skip-git will fast-forward first.
+    ) else (
+      git merge-base --is-ancestor origin/!GIT_BRANCH! HEAD >nul 2>&1
+      if not errorlevel 1 (
+        echo WARNING: this PC is ahead of origin/!GIT_BRANCH!.
+        echo   Server will NOT get commits that exist only here.
+        echo   local:  !LOCAL_HEAD:~0,7!
+        echo   remote: !REMOTE_HEAD:~0,7!
+        echo Run without --skip-git, or: git push origin HEAD
+      ) else (
+        echo WARNING: this PC and origin/!GIT_BRANCH! have diverged.
+        echo   Server deploys the GitHub version !REMOTE_HEAD:~0,7!.
+      )
+    )
     echo.
   )
   echo.
@@ -189,6 +205,50 @@ if "%HAS_CHANGES%"=="1" (
   echo [git] Working tree clean
 )
 
+echo [git] git fetch origin
+git fetch origin
+if errorlevel 1 (
+  echo ERROR: git fetch failed
+  exit /b 1
+)
+
+git rev-parse --verify origin/!GIT_BRANCH! >nul 2>&1
+if errorlevel 1 (
+  echo [git] origin/!GIT_BRANCH! does not exist yet
+  goto git_publish
+)
+
+for /f "delims=" %%H in ('git rev-parse HEAD') do set "LOCAL_HEAD=%%H"
+for /f "delims=" %%H in ('git rev-parse origin/!GIT_BRANCH!') do set "UPSTREAM_HEAD=%%H"
+
+if "!LOCAL_HEAD!"=="!UPSTREAM_HEAD!" (
+  echo [git] already matches origin/!GIT_BRANCH! !LOCAL_HEAD:~0,7!
+  goto git_publish
+)
+
+git merge-base --is-ancestor HEAD origin/!GIT_BRANCH!
+if not errorlevel 1 (
+  echo [git] GitHub is ahead of this PC — fast-forward
+  echo   local:  !LOCAL_HEAD:~0,7!
+  echo   remote: !UPSTREAM_HEAD:~0,7!
+  git pull --ff-only origin !GIT_BRANCH!
+  if errorlevel 1 (
+    echo ERROR: git pull --ff-only failed
+    exit /b 1
+  )
+  goto git_publish
+)
+
+git merge-base --is-ancestor origin/!GIT_BRANCH! HEAD
+if errorlevel 1 (
+  echo.
+  echo ERROR: this PC and origin/!GIT_BRANCH! have diverged.
+  echo   Local commits were kept. Integrate GitHub, then run deploy.bat again:
+  echo   git pull --rebase origin !GIT_BRANCH!
+  exit /b 1
+)
+
+:git_publish
 echo [git] git push
 git push origin HEAD
 if errorlevel 1 (
@@ -197,7 +257,7 @@ if errorlevel 1 (
 )
 
 for /f "delims=" %%H in ('git rev-parse HEAD') do set "LOCAL_HEAD=%%H"
-for /f "tokens=1" %%H in ('git ls-remote origin HEAD 2^>nul') do set "REMOTE_HEAD=%%H"
+for /f "tokens=1" %%H in ('git ls-remote origin refs/heads/!GIT_BRANCH!') do set "REMOTE_HEAD=%%H"
 if not defined REMOTE_HEAD (
   echo ERROR: could not read remote HEAD after push
   exit /b 1

@@ -147,7 +147,7 @@ npm run build          # если менялись VITE_* — проверьте
 pm2 restart rehearsals-api
 ```
 
-С Windows: `deploy.bat` (коммит + push + деплой) или `deploy.bat --skip-git` если код уже на GitHub.
+С Windows: `deploy.bat` (коммит, если есть правки; если GitHub новее и локальных коммитов нет — fast-forward; затем push и деплой). `deploy.bat --skip-git` ставит на сервер то, что уже есть на GitHub, без push.
 
 **Деплой из Cursor (без SSH с ПК):** после push в `main` workflow **Deploy production** запускается сам. Достаточно:
 
