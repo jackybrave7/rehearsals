@@ -29,6 +29,26 @@ import { createDripDelivery, getDripChainEngagementStats, listDripStepDeliveries
 import { getOnboardingDripDiagnostics } from './onboardingDripDiagnostics.js';
 
 const BATCH_SIZE = 30;
+const SEND_FAILURE_COOLDOWN_MS = 60 * 60 * 1000;
+
+const sendFailureUntil = new Map<string, number>();
+
+function coolingDownUserIds(now = Date.now()): Set<string> {
+  const cooling = new Set<string>();
+  for (const [userId, until] of sendFailureUntil) {
+    if (until <= now) sendFailureUntil.delete(userId);
+    else cooling.add(userId);
+  }
+  return cooling;
+}
+
+export function noteDripSendFailure(userId: string, now = Date.now()): void {
+  sendFailureUntil.set(userId, now + SEND_FAILURE_COOLDOWN_MS);
+}
+
+export function clearDripSendFailure(userId: string): void {
+  sendFailureUntil.delete(userId);
+}
 
 function parseIsoMs(value: string | null | undefined): number | null {
   if (!value?.trim()) return null;
@@ -130,11 +150,24 @@ function findSequentialDripStep(
   return null;
 }
 
+export interface DripCandidateUser {
+  id: string;
+  email: string;
+  name: string;
+  created_at: string;
+  email_verified_at: string | null;
+}
+
+export interface DueDripSend {
+  user: DripCandidateUser;
+  step: EmailDripStep;
+}
+
 function findDripStepToSend(
   db: ReturnType<typeof getDb>,
-  user: { id: string; email_verified_at: string | null; created_at: string }
+  user: { id: string; email_verified_at: string | null; created_at: string },
+  steps: EmailDripStep[]
 ): EmailDripStep | null {
-  const steps = listEnabledEmailDripSteps(db);
   const progress = getUserSetupStepProgress(db, user.id);
   const lastSentAt = getLastDripSentAt(user.id, db);
 
@@ -144,6 +177,48 @@ function findDripStepToSend(
   return findSequentialDripStep(db, user, steps, progress, lastSentAt);
 }
 
+/** Дольше всех ждут те, кому последнее письмо цепочки ушло раньше всех.
+ *  Счётчик «сколько уже отправлено» сюда не входит: иначе после письма 1
+ *  аккаунт уходит за все ящики с нулём писем и шаги 2+ не наступают. */
+export function listDripCandidateUsers(db: ReturnType<typeof getDb>): DripCandidateUser[] {
+  return db
+    .prepare(
+      `SELECT u.id, u.email, u.name, u.created_at, u.email_verified_at
+       FROM users u
+       WHERE u.email_verified_at IS NOT NULL
+       ORDER BY COALESCE(
+         (SELECT MAX(ds.sent_at) FROM email_drip_sent ds WHERE ds.user_id = u.id),
+         u.email_verified_at
+       ) ASC,
+       u.created_at ASC`
+    )
+    .all() as unknown as DripCandidateUser[];
+}
+
+export function collectDueDripSends(
+  db: ReturnType<typeof getDb>,
+  options?: { limit?: number; skipUserIds?: ReadonlySet<string> }
+): DueDripSend[] {
+  const settings = getOnboardingDripSettings(db);
+  if (!settings.enabled) return [];
+
+  const limit = options?.limit ?? BATCH_SIZE;
+  const skip = options?.skipUserIds;
+  const steps = listEnabledEmailDripSteps(db);
+  if (steps.length === 0) return [];
+
+  const due: DueDripSend[] = [];
+  for (const user of listDripCandidateUsers(db)) {
+    if (due.length >= limit) break;
+    if (skip?.has(user.id)) continue;
+    if (!isUserEligibleForDrip(db, user, settings)) continue;
+    const step = findDripStepToSend(db, user, steps);
+    if (!step) continue;
+    due.push({ user, step });
+  }
+  return due;
+}
+
 function getLastDripSentAt(userId: string, db: ReturnType<typeof getDb>): string | null {
   const row = db
     .prepare(`SELECT MAX(sent_at) AS sent_at FROM email_drip_sent WHERE user_id = ?`)
@@ -151,74 +226,59 @@ function getLastDripSentAt(userId: string, db: ReturnType<typeof getDb>): string
   return row?.sent_at ?? null;
 }
 
+let dripTickRunning = false;
+
 export async function processOnboardingDripBatch(): Promise<{ sent: number }> {
+  if (dripTickRunning) return { sent: 0 };
   if (!isMailConfigured()) return { sent: 0 };
 
   const db = getDb();
   const settings = getOnboardingDripSettings(db);
   if (!settings.enabled) return { sent: 0 };
 
-  const appUrl = (process.env.APP_URL?.trim() || 'https://rehears.ru').replace(/\/$/, '');
+  dripTickRunning = true;
+  try {
+    const appUrl = (process.env.APP_URL?.trim() || 'https://rehears.ru').replace(/\/$/, '');
+    const due = collectDueDripSends(db, {
+      limit: BATCH_SIZE,
+      skipUserIds: coolingDownUserIds(),
+    });
 
-  const users = db
-    .prepare(
-      `SELECT u.id, u.email, u.name, u.created_at, u.email_verified_at
-       FROM users u
-       WHERE u.email_verified_at IS NOT NULL
-       ORDER BY
-         (SELECT COUNT(*) FROM email_drip_sent ds WHERE ds.user_id = u.id) ASC,
-         u.created_at DESC
-       LIMIT 500`
-    )
-    .all() as Array<{
-    id: string;
-    email: string;
-    name: string;
-    created_at: string;
-    email_verified_at: string | null;
-  }>;
+    let sent = 0;
+    let failed = 0;
 
-  let sent = 0;
-  let processed = 0;
-
-  for (const user of users) {
-    if (processed >= BATCH_SIZE) break;
-    if (!isUserEligibleForDrip(db, user, settings)) continue;
-
-    const step = findDripStepToSend(db, user);
-    if (!step) continue;
-
-    processed += 1;
-
-    try {
-      const actionUrl = `${appUrl}${step.actionPath.startsWith('/') ? step.actionPath : `/${step.actionPath}`}`;
-      const deliveryId = createDripDelivery(
-        step.id,
-        user.id,
-        user.email,
-        step.subject,
-        db
-      );
-      await sendOnboardingDripEmail({
-        to: user.email,
-        name: user.name,
-        subject: step.subject,
-        bodyText: step.bodyText,
-        bodyFormat: step.bodyFormat,
-        bodyHtml: step.bodyHtml,
-        actionLabel: step.actionLabel,
-        actionUrl,
-        dripDeliveryId: deliveryId,
-      });
-      markDripStepSent(user.id, step.id, db);
-      sent += 1;
-    } catch (error) {
-      console.error('[onboarding-drip] send failed', user.id, step.id, error);
+    for (const { user, step } of due) {
+      try {
+        const actionUrl = `${appUrl}${step.actionPath.startsWith('/') ? step.actionPath : `/${step.actionPath}`}`;
+        const deliveryId = createDripDelivery(step.id, user.id, user.email, step.subject, db);
+        await sendOnboardingDripEmail({
+          to: user.email,
+          name: user.name,
+          subject: step.subject,
+          bodyText: step.bodyText,
+          bodyFormat: step.bodyFormat,
+          bodyHtml: step.bodyHtml,
+          actionLabel: step.actionLabel,
+          actionUrl,
+          dripDeliveryId: deliveryId,
+        });
+        markDripStepSent(user.id, step.id, db);
+        clearDripSendFailure(user.id);
+        sent += 1;
+      } catch (error) {
+        failed += 1;
+        noteDripSendFailure(user.id);
+        console.error('[onboarding-drip] send failed', user.id, step.id, step.title, error);
+      }
     }
-  }
 
-  if (sent > 0) console.log(`[onboarding-drip] sent ${sent} email(s)`);
-  return { sent };
+    if (sent > 0 || failed > 0) {
+      console.log(`[onboarding-drip] sent ${sent} email(s)${failed > 0 ? `, failed ${failed}` : ''}`);
+    }
+    return { sent };
+  } finally {
+    dripTickRunning = false;
+  }
 }
 
 function parseStepBody(req: Request): Partial<EmailDripStep> & { title?: string; subject?: string; bodyText?: string } {

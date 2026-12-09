@@ -432,9 +432,13 @@ export function AdminOnboardingDripPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-white">{step.title}</span>
-                  {!step.enabled && (
-                    <span className="rounded bg-white/10 px-2 py-0.5 text-xs text-muted">выкл</span>
-                  )}
+                  <span
+                    className={`rounded px-2 py-0.5 text-xs ${
+                      step.enabled ? 'bg-emerald-500/15 text-emerald-200' : 'bg-white/10 text-muted'
+                    }`}
+                  >
+                    {step.enabled ? 'включено' : 'выключено'}
+                  </span>
                 </div>
                 <p className="mt-1 text-sm text-muted">{step.subject}</p>
                 <p className="mt-2 text-xs text-muted">
@@ -463,8 +467,13 @@ export function AdminOnboardingDripPage() {
                   />
                   Получатели
                 </Button>
-                <Button variant="ghost" className="!px-2" onClick={() => void toggleEnabled(step)} title="Вкл/выкл">
-                  {step.enabled ? 'Выкл' : 'Вкл'}
+                <Button
+                  variant="ghost"
+                  className="!px-2"
+                  onClick={() => void toggleEnabled(step)}
+                  title={step.enabled ? 'Выключить это письмо' : 'Включить это письмо'}
+                >
+                  {step.enabled ? 'Выключить' : 'Включить'}
                 </Button>
                 <Button variant="ghost" className="!px-2" onClick={() => openEdit(step)} title="Редактировать">
                   <Pencil size={16} />
