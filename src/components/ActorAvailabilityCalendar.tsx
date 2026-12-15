@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   addDays,
   addMonths,
@@ -8,6 +8,7 @@ import {
   format,
   isSameDay,
   isSameMonth,
+  parseISO,
   startOfMonth,
   startOfWeek,
   subMonths,
@@ -39,16 +40,33 @@ interface ActorAvailabilityCalendarProps {
   actor: Actor;
   isZen?: boolean;
   defaultView?: CalendarView;
+  selectedDate?: string | null;
+  onDaySelect?: (date: string) => void;
 }
 
 export function ActorAvailabilityCalendar({
   actor,
   isZen = false,
   defaultView = 'month',
+  selectedDate = null,
+  onDaySelect,
 }: ActorAvailabilityCalendarProps) {
   const [view, setView] = useState<CalendarView>(defaultView);
-  const [monthAnchor, setMonthAnchor] = useState(() => startOfMonth(new Date()));
-  const [weekStart, setWeekStart] = useState(() => getWeekStart(new Date()));
+  const [monthAnchor, setMonthAnchor] = useState(() =>
+    selectedDate ? startOfMonth(parseISO(selectedDate)) : startOfMonth(new Date())
+  );
+  const [weekStart, setWeekStart] = useState(() =>
+    selectedDate ? getWeekStart(parseISO(selectedDate)) : getWeekStart(new Date())
+  );
+
+  useEffect(() => {
+    if (!selectedDate) return;
+    const date = parseISO(selectedDate);
+    const nextMonth = startOfMonth(date);
+    const nextWeek = getWeekStart(date);
+    setMonthAnchor((current) => (current.getTime() === nextMonth.getTime() ? current : nextMonth));
+    setWeekStart((current) => (current.getTime() === nextWeek.getTime() ? current : nextWeek));
+  }, [selectedDate]);
 
   const monthDays = useMemo(() => buildMonthGrid(monthAnchor), [monthAnchor]);
   const weekDays = useMemo(
@@ -90,25 +108,38 @@ export function ActorAvailabilityCalendar({
   const dayCellClass = (
     kind: 'none' | 'full' | 'partial',
     isToday: boolean,
-    inMonth: boolean
+    inMonth: boolean,
+    selected: boolean
   ) => {
+    const selectedMark = selected
+      ? isZen
+        ? ' outline outline-2 outline-offset-2 outline-amber-900'
+        : ' outline outline-2 outline-offset-2 outline-amber-100'
+      : '';
     if (kind === 'full') {
-      return isZen
-        ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300/60'
-        : 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/25';
+      return (
+        (isZen
+          ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300/60'
+          : 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/25') + selectedMark
+      );
     }
     if (kind === 'partial') {
-      return isZen
-        ? 'bg-amber-50 text-amber-800 ring-1 ring-dashed ring-amber-400/70'
-        : 'bg-amber-500/10 text-amber-100 ring-1 ring-dashed ring-amber-500/35';
+      return (
+        (isZen
+          ? 'bg-amber-50 text-amber-800 ring-1 ring-dashed ring-amber-400/70'
+          : 'bg-amber-500/10 text-amber-100 ring-1 ring-dashed ring-amber-500/35') + selectedMark
+      );
     }
     if (isToday) {
-      return isZen ? 'bg-black/[0.06] text-foreground ring-1 ring-border' : 'bg-gold/10 text-gold-light ring-1 ring-gold/25';
+      return (
+        (isZen ? 'bg-black/[0.06] text-foreground ring-1 ring-border' : 'bg-gold/10 text-gold-light ring-1 ring-gold/25') +
+        selectedMark
+      );
     }
     if (!inMonth) {
-      return isZen ? 'bg-transparent text-muted/40' : 'bg-transparent text-muted/35';
+      return (isZen ? 'bg-transparent text-muted/40' : 'bg-transparent text-muted/35') + selectedMark;
     }
-    return isZen ? 'bg-black/[0.03] text-muted' : 'bg-black/15 text-muted';
+    return (isZen ? 'bg-black/[0.03] text-muted' : 'bg-black/15 text-muted') + selectedMark;
   };
 
   return (
@@ -185,16 +216,37 @@ export function ActorAvailabilityCalendar({
           const kind = getActorDayUnavailabilityKind(actor, dateStr);
           const isToday = isSameDay(day, new Date());
           const inMonth = view === 'week' || isSameMonth(day, monthAnchor);
-          return (
-            <div
-              key={dateStr}
-              className={`rounded-lg px-1 py-2 text-center transition-colors ${dayCellClass(kind, isToday, inMonth)}`}
-              title={kind !== 'none' ? getActorUnavailabilityReason(actor, dateStr) : undefined}
-            >
-              <div className={`text-sm font-medium ${view === 'month' ? '' : 'mt-0.5'}`}>
-                {format(day, 'd')}
+          const selected = selectedDate === dateStr;
+          const kindLabel =
+            kind === 'full' ? 'недоступен весь день' : kind === 'partial' ? 'недоступен часть дня' : 'свободен';
+          const label = `${format(day, 'd MMMM yyyy', { locale: ru })}, ${kindLabel}`;
+          const className = `rounded-lg px-1 py-2 text-center transition-colors ${dayCellClass(kind, isToday, inMonth, selected)} ${
+            onDaySelect ? 'cursor-pointer active:scale-95 hover:brightness-125' : ''
+          }`;
+          const title =
+            kind !== 'none' ? getActorUnavailabilityReason(actor, dateStr) : onDaySelect ? 'Отметить этот день' : undefined;
+          const dayNumber = (
+            <div className={`text-sm font-medium ${view === 'month' ? '' : 'mt-0.5'}`}>{format(day, 'd')}</div>
+          );
+          if (!onDaySelect) {
+            return (
+              <div key={dateStr} className={className} title={title}>
+                {dayNumber}
               </div>
-            </div>
+            );
+          }
+          return (
+            <button
+              key={dateStr}
+              type="button"
+              className={className}
+              title={title}
+              aria-label={label}
+              aria-pressed={selected}
+              onClick={() => onDaySelect(dateStr)}
+            >
+              {dayNumber}
+            </button>
           );
         })}
       </div>

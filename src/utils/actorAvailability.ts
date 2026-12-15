@@ -7,6 +7,10 @@ export interface ActorTimeRange {
   endTime: string;
 }
 
+export function unavailabilityCoversDate(period: ActorUnavailability, date: string): boolean {
+  return matchesUnavailabilityPeriod(period, startOfDay(parseISO(date)));
+}
+
 function matchesUnavailabilityPeriod(period: ActorUnavailability, day: Date): boolean {
   const from = startOfDay(parseISO(period.from));
   const to = startOfDay(parseISO(period.to));

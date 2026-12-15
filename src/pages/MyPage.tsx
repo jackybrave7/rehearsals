@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addDays, addWeeks, endOfWeek, format, parseISO } from 'date-fns';
 import { ru } from 'date-fns/locale';
-import { CalendarDays, ExternalLink, MessageSquare, Sparkles, Theater, UserCircle } from 'lucide-react';
+import { CalendarDays, Check, ExternalLink, MessageSquare, Sparkles, Theater, UserCircle } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
 import { patchActorAvailability, patchActorRsvp, fetchActorNotes, acknowledgeActorNote, fetchActorRehearsalsRsvp } from '../api/actorSelf';
 import { ActorAvailabilityCalendar } from '../components/ActorAvailabilityCalendar';
@@ -27,6 +27,7 @@ import {
   createWeekdayUnavailability,
   formatUnavailabilityTimeRange,
   isFullDayUnavailability,
+  unavailabilityCoversDate,
 } from '../utils/actorAvailability';
 import { resolveSceneScriptUrl } from '../utils/googleDocs';
 import { getScenePlayId } from '../utils/rehearsalPlays';
@@ -40,6 +41,60 @@ import { appPaths } from '../navigation/appPaths';
 import { pageHeaderClass, pageTitleClass } from '../utils/pageLayout';
 
 const RSVP_STATUSES: RsvpStatus[] = ['confirmed', 'declined', 'late'];
+
+type AvailabilityPreset = 'today' | 'tomorrow' | 'nextWeek' | 'weekdays' | 'weekdaysUntil19';
+
+const WEEKDAY_PRESET_DAYS = [1, 2, 3, 4, 5];
+
+function sameWeekdaySet(period: ActorUnavailability, days: number[]): boolean {
+  const current = [...(period.weekdays ?? [])].sort((a, b) => a - b);
+  return current.length === days.length && current.every((day, index) => day === days[index]);
+}
+
+function presetMatches(period: ActorUnavailability, preset: AvailabilityPreset, now = new Date()): boolean {
+  if (preset === 'today' || preset === 'tomorrow') {
+    const date = format(preset === 'today' ? now : addDays(now, 1), 'yyyy-MM-dd');
+    return period.from === date && period.to === date && period.recurrence !== 'weekly' && isFullDayUnavailability(period);
+  }
+  if (preset === 'nextWeek') {
+    const nextWeek = addWeeks(now, 1);
+    const from = format(getWeekStart(nextWeek), 'yyyy-MM-dd');
+    const to = format(endOfWeek(nextWeek, { weekStartsOn: 1 }), 'yyyy-MM-dd');
+    return period.from === from && period.to === to && period.recurrence !== 'weekly' && isFullDayUnavailability(period);
+  }
+  if (preset === 'weekdays') {
+    return period.recurrence === 'weekly' && sameWeekdaySet(period, WEEKDAY_PRESET_DAYS) && isFullDayUnavailability(period);
+  }
+  return (
+    period.recurrence === 'weekly' &&
+    sameWeekdaySet(period, WEEKDAY_PRESET_DAYS) &&
+    period.startTime === '00:00' &&
+    period.endTime === '19:00'
+  );
+}
+
+function createPresetPeriod(preset: AvailabilityPreset, now = new Date()): ActorUnavailability {
+  if (preset === 'today' || preset === 'tomorrow') {
+    const date = format(preset === 'today' ? now : addDays(now, 1), 'yyyy-MM-dd');
+    return { id: generateId(), from: date, to: date, reason: preset === 'today' ? 'Сегодня' : 'Завтра' };
+  }
+  if (preset === 'nextWeek') {
+    const nextWeek = addWeeks(now, 1);
+    return {
+      id: generateId(),
+      from: format(getWeekStart(nextWeek), 'yyyy-MM-dd'),
+      to: format(endOfWeek(nextWeek, { weekStartsOn: 1 }), 'yyyy-MM-dd'),
+      reason: 'Следующая неделя',
+    };
+  }
+  if (preset === 'weekdays') {
+    return createWeekdayUnavailability(WEEKDAY_PRESET_DAYS, 'Будни (пн–пт)', generateId());
+  }
+  return createWeekdayUnavailability(WEEKDAY_PRESET_DAYS, 'Будни до 19:00', generateId(), {
+    startTime: '00:00',
+    endTime: '19:00',
+  });
+}
 
 function getUpcomingTheaterRehearsals(rehearsals: Rehearsal[], theaterId: string | null): Rehearsal[] {
   return rehearsals
@@ -170,6 +225,8 @@ export function MyPage() {
 
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
   const [draftUnavailability, setDraftUnavailability] = useState<ActorUnavailability[]>([]);
+  const [selectedAvailabilityDate, setSelectedAvailabilityDate] = useState<string | null>(null);
+  const [focusedPeriodId, setFocusedPeriodId] = useState<string | null>(null);
   const [savingAvailability, setSavingAvailability] = useState(false);
   const [rsvpSavingId, setRsvpSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -324,8 +381,32 @@ export function MyPage() {
     }
   };
 
+  const closeAvailabilityModal = () => {
+    setAvailabilityOpen(false);
+    setFocusedPeriodId(null);
+    setSelectedAvailabilityDate(null);
+  };
+
   const openAvailabilityModal = () => {
     setDraftUnavailability(linkedActor?.unavailability ? [...linkedActor.unavailability] : []);
+    setFocusedPeriodId(null);
+    setSelectedAvailabilityDate(null);
+    setAvailabilityOpen(true);
+    setError(null);
+  };
+
+  const selectAvailabilityDate = (date: string, resetFromSaved: boolean) => {
+    const periods = resetFromSaved ? [...(linkedActor?.unavailability ?? [])] : draftUnavailability;
+    const covering = periods.find((period) => unavailabilityCoversDate(period, date));
+    if (covering) {
+      if (resetFromSaved) setDraftUnavailability(periods);
+      setFocusedPeriodId(covering.id);
+    } else {
+      const period: ActorUnavailability = { id: generateId(), from: date, to: date, reason: '' };
+      setDraftUnavailability([...periods, period]);
+      setFocusedPeriodId(period.id);
+    }
+    setSelectedAvailabilityDate(date);
     setAvailabilityOpen(true);
     setError(null);
   };
@@ -362,7 +443,7 @@ export function MyPage() {
         type: 'PATCH_ACTOR_UNAVAILABILITY',
         payload: { actorId: linkedActor.id, unavailability },
       });
-      setAvailabilityOpen(false);
+      closeAvailabilityModal();
     } catch {
       setError('Не удалось сохранить доступность.');
     } finally {
@@ -372,53 +453,34 @@ export function MyPage() {
 
   const addUnavailabilityPeriod = () => {
     const today = format(new Date(), 'yyyy-MM-dd');
-    setDraftUnavailability((current) => [
-      ...current,
-      { id: generateId(), from: today, to: today, reason: '' },
-    ]);
+    const period: ActorUnavailability = { id: generateId(), from: today, to: today, reason: '' };
+    setDraftUnavailability((current) => [...current, period]);
+    setFocusedPeriodId(period.id);
+    setSelectedAvailabilityDate(today);
   };
 
-  const addPresetToday = () => {
-    const today = format(new Date(), 'yyyy-MM-dd');
-    setDraftUnavailability((current) => [
-      ...current,
-      { id: generateId(), from: today, to: today, reason: 'Сегодня' },
-    ]);
-  };
-
-  const addPresetTomorrow = () => {
-    const tomorrow = format(addDays(new Date(), 1), 'yyyy-MM-dd');
-    setDraftUnavailability((current) => [
-      ...current,
-      { id: generateId(), from: tomorrow, to: tomorrow, reason: 'Завтра' },
-    ]);
-  };
-
-  const addPresetNextWeek = () => {
-    const nextWeek = addWeeks(new Date(), 1);
-    const from = format(getWeekStart(nextWeek), 'yyyy-MM-dd');
-    const to = format(endOfWeek(nextWeek, { weekStartsOn: 1 }), 'yyyy-MM-dd');
-    setDraftUnavailability((current) => [
-      ...current,
-      { id: generateId(), from, to, reason: 'Следующая неделя' },
-    ]);
-  };
-
-  const addPresetWeekdays = () => {
-    setDraftUnavailability((current) => [
-      ...current,
-      createWeekdayUnavailability([1, 2, 3, 4, 5], 'Будни (пн–пт)', generateId()),
-    ]);
-  };
-
-  const addPresetWeekdaysUntil19 = () => {
-    setDraftUnavailability((current) => [
-      ...current,
-      createWeekdayUnavailability([1, 2, 3, 4, 5], 'Будни до 19:00', generateId(), {
-        startTime: '00:00',
-        endTime: '19:00',
-      }),
-    ]);
+  const togglePreset = (preset: AvailabilityPreset) => {
+    const existing = draftUnavailability.find((period) => presetMatches(period, preset));
+    if (existing) {
+      const remaining = draftUnavailability.filter((period) => !presetMatches(period, preset));
+      setDraftUnavailability(remaining);
+      if (focusedPeriodId && !remaining.some((period) => period.id === focusedPeriodId)) {
+        setFocusedPeriodId(null);
+      }
+      if (
+        selectedAvailabilityDate &&
+        !remaining.some((period) => unavailabilityCoversDate(period, selectedAvailabilityDate))
+      ) {
+        setSelectedAvailabilityDate(null);
+      }
+      return;
+    }
+    const period = createPresetPeriod(preset);
+    setDraftUnavailability((current) => [...current, period]);
+    setFocusedPeriodId(period.id);
+    if (preset === 'today' || preset === 'tomorrow' || preset === 'nextWeek') {
+      setSelectedAvailabilityDate(period.from);
+    }
   };
 
   const weekdayLabels = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
@@ -477,6 +539,17 @@ export function MyPage() {
   const sectionClass = isZen
     ? 'rounded-2xl border border-border/60 bg-surface/80 p-4 sm:p-5'
     : 'rounded-2xl border border-gold/10 bg-surface/40 p-4 sm:p-5';
+
+  const presetButtonClass = (active: boolean) =>
+    `inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-all active:scale-[0.97] ${
+      active
+        ? isZen
+          ? 'border-amber-600 bg-amber-200 text-amber-950 ring-2 ring-amber-500'
+          : 'border-amber-300 bg-amber-500/35 text-amber-50 ring-2 ring-amber-200/80'
+        : isZen
+          ? 'border-border bg-white text-foreground hover:border-amber-400 hover:bg-amber-50'
+          : 'border-gold/30 text-gold-light hover:border-gold/50 hover:bg-gold/10'
+    }`;
 
   if (!linkedActor) {
     return (
@@ -786,7 +859,8 @@ export function MyPage() {
         </div>
         <p className="mb-3 text-sm text-muted">
           Отметьте дни, когда <span className="text-foreground">не сможете</span> прийти на репетицию.
-          Режиссёр увидит это при планировании. Свободные дни отмечать не нужно.
+          Режиссёр увидит это при планировании. Свободные дни отмечать не нужно. Нажмите на день в
+          календаре — откроется окно с этой датой.
         </p>
 
         <div className="mb-2 flex flex-wrap items-center gap-3 text-[11px] text-muted">
@@ -812,16 +886,18 @@ export function MyPage() {
           }
           isZen={isZen}
           defaultView="month"
+          selectedDate={selectedAvailabilityDate}
+          onDaySelect={(date) => selectAvailabilityDate(date, !availabilityOpen)}
         />
       </section>
 
       <Modal
         open={availabilityOpen}
-        onClose={() => setAvailabilityOpen(false)}
+        onClose={closeAvailabilityModal}
         title="Когда не могу прийти"
         footer={
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" onClick={() => setAvailabilityOpen(false)}>
+            <Button variant="secondary" onClick={closeAvailabilityModal}>
               Отмена
             </Button>
             <Button onClick={() => void handleSaveAvailability()} disabled={savingAvailability}>
@@ -835,7 +911,18 @@ export function MyPage() {
             actor={{ ...linkedActor, unavailability: draftUnavailability }}
             isZen={isZen}
             defaultView="month"
+            selectedDate={selectedAvailabilityDate}
+            onDaySelect={(date) => selectAvailabilityDate(date, false)}
           />
+          {selectedAvailabilityDate && (
+            <p
+              className={`rounded-xl px-3 py-2 text-sm font-medium ${
+                isZen ? 'bg-amber-100 text-amber-950' : 'bg-amber-500/20 text-amber-50'
+              }`}
+            >
+              Выбрано: {format(parseISO(selectedAvailabilityDate), 'd MMMM yyyy', { locale: ru })}
+            </p>
+          )}
           <p className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-sm leading-relaxed text-amber-100">
             Здесь отмечаются только дни, когда вы <strong>не можете</strong> на репетицию. Это не
             расписание занятий — свободные дни добавлять не нужно.
@@ -843,22 +930,33 @@ export function MyPage() {
 
           <p className="text-xs text-muted">Быстрые отметки «не могу»:</p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={addPresetToday}>
-              Сегодня
-            </Button>
-            <Button variant="secondary" onClick={addPresetTomorrow}>
-              Завтра
-            </Button>
-            <Button variant="secondary" onClick={addPresetNextWeek}>
-              Следующая неделя
-            </Button>
-            <Button variant="secondary" onClick={addPresetWeekdays}>
-              Будни (пн–пт)
-            </Button>
-            <Button variant="secondary" onClick={addPresetWeekdaysUntil19}>
-              Будни до 19:00
-            </Button>
+            {(
+              [
+                ['today', 'Сегодня'],
+                ['tomorrow', 'Завтра'],
+                ['nextWeek', 'Следующая неделя'],
+                ['weekdays', 'Будни (пн–пт)'],
+                ['weekdaysUntil19', 'Будни до 19:00'],
+              ] as const
+            ).map(([preset, label]) => {
+              const active = draftUnavailability.some((period) => presetMatches(period, preset));
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => togglePreset(preset)}
+                  className={presetButtonClass(active)}
+                >
+                  {active && <Check size={15} strokeWidth={2.75} aria-hidden />}
+                  {label}
+                </button>
+              );
+            })}
           </div>
+          <p className="text-xs text-muted">
+            Подсвеченная кнопка уже добавлена. Нажмите её ещё раз, чтобы убрать отметку.
+          </p>
 
           {draftUnavailability.length === 0 ? (
             <p className="text-sm text-muted">
@@ -866,7 +964,17 @@ export function MyPage() {
             </p>
           ) : (
             draftUnavailability.map((period, index) => (
-              <div key={period.id} className="space-y-2 rounded-xl border border-gold/10 bg-black/15 p-3">
+              <div
+                key={period.id}
+                id={`unavailability-period-${period.id}`}
+                className={`space-y-2 rounded-xl border p-3 ${
+                  period.id === focusedPeriodId
+                    ? isZen
+                      ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-500'
+                      : 'border-amber-300/70 bg-amber-500/10 ring-2 ring-amber-300/80'
+                    : 'border-gold/10 bg-black/15'
+                }`}
+              >
                 {formatPeriodLabel(period) && (
                   <p className="text-xs font-medium text-amber-200/90">{formatPeriodLabel(period)}</p>
                 )}
