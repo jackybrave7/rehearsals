@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Scene } from '../types';
-import { mergeMissingScenesFromImport } from './scriptDocument';
+import { extractSectionsFromPlainText, mergeMissingScenesFromImport } from './scriptDocument';
 
 describe('mergeMissingScenesFromImport act numbering', () => {
   it('prefixes act and uses sequential numbers when «Сцена 1» repeats', () => {
@@ -71,6 +71,16 @@ describe('mergeMissingScenesFromImport act numbering', () => {
     assert.deepEqual(
       toUpdate.map((scene) => scene.number),
       [1, 2, 3]
+    );
+  });
+
+  it('keeps picture headings in plain text so scenes can be grouped', () => {
+    const anchors = extractSectionsFromPlainText(
+      ['КАРТИНА ПЕРВАЯ', 'Сцена 1. Юнис, Бланш.', 'КАРТИНА ВТОРАЯ', 'Сцена 5. Стэнли.'].join('\n')
+    );
+    assert.deepEqual(
+      anchors.map((anchor) => anchor.text),
+      ['КАРТИНА ПЕРВАЯ', 'Сцена 1. Юнис, Бланш.', 'КАРТИНА ВТОРАЯ', 'Сцена 5. Стэнли.']
     );
   });
 });

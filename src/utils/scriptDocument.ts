@@ -3,6 +3,7 @@ import {
   type DocTextAnchor,
   formatImportSceneTitle,
   isImportableSceneHeading,
+  isStructuralActHeading,
   listImportableScenesWithActGroups,
   matchScenesToDocAnchors,
   type SceneAnchorMatch,
@@ -42,7 +43,12 @@ function isHeadingLine(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed) return false;
   const withoutHash = trimmed.replace(MARKDOWN_HEADING, '');
-  return isImportableSceneHeading(withoutHash) || isImportableSceneHeading(trimmed);
+  return (
+    isImportableSceneHeading(withoutHash) ||
+    isImportableSceneHeading(trimmed) ||
+    isStructuralActHeading(withoutHash) ||
+    isStructuralActHeading(trimmed)
+  );
 }
 
 function normalizeHeadingText(line: string): string {

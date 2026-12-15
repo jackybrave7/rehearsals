@@ -121,6 +121,10 @@ const EXCLUDED_CUES = new Set([
   'сцена',
   'акт',
   'действие',
+  'картина',
+  'пролог',
+  'эпилог',
+  'интермедия',
   'конец',
   'занавес',
   'антракт',
@@ -134,7 +138,11 @@ function isExcludedCharacterCue(name: string): boolean {
   const norm = normalizeCharacterToken(name).toLowerCase();
   if (!norm || norm.length < 2) return true;
   if (EXCLUDED_CUES.has(norm)) return true;
-  return /^сцена\s+\d+/i.test(norm) || /^акт\s+\d+/i.test(norm);
+  return (
+    /^сцена\s+\d+/i.test(norm) ||
+    /^акт\s+\d+/i.test(norm) ||
+    /^(?:картина|часть|пролог|эпилог|интермедия)\b/i.test(norm)
+  );
 }
 
 /** Следующий заголовок сцены в «протекающем» тексте тела — не брать реплики чужой сцены. */

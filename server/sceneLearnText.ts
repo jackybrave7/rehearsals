@@ -10,6 +10,7 @@ import {
   extractSceneLearnTextFromGoogleHtml,
   isDocxAnchorHeading,
   isImportableSceneHeading,
+  isStructuralActHeading,
   matchScenesToDocAnchors,
   parseGoogleDocumentId,
   resolveSceneLinkAnchor,
@@ -23,6 +24,7 @@ import fs from 'node:fs';
 import mammoth from 'mammoth';
 
 function isSceneBodyBoundary(paragraph: { isHeading?: boolean; plainText: string }): boolean {
+  if (isStructuralActHeading(paragraph.plainText)) return true;
   if (paragraph.isHeading && isDocxAnchorHeading(paragraph.plainText)) return true;
   return isImportableSceneHeading(paragraph.plainText);
 }

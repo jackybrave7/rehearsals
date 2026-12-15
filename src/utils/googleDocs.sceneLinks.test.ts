@@ -6,6 +6,9 @@ import {
   extractDocTextAnchorsFromGoogleHtml,
   extractSceneLearnTextFromGoogleHtml,
   findGoogleAnchorForScene,
+  formatImportSceneTitle,
+  isStructuralActHeading,
+  listImportableScenesWithActGroups,
   matchScenesToDocAnchors,
   parseActScene,
   prepareGoogleSceneLinkMatches,
@@ -37,6 +40,42 @@ const kometaAnchors = [
   { type: 'heading' as const, id: 'h.s6', text: 'Сцена 6. Кафе', index: 5 },
   { type: 'heading' as const, id: 'h.s7', text: 'Сцена 7. Кафе.', index: 6 },
 ];
+
+describe('structural play headings', () => {
+  it('treats pictures and similar parts as groups, not scenes', () => {
+    assert.equal(isStructuralActHeading('КАРТИНА ПЕРВАЯ'), true);
+    assert.equal(isStructuralActHeading('Картина одиннадцатая'), true);
+    assert.equal(isStructuralActHeading('Часть первая'), true);
+    assert.equal(isStructuralActHeading('Пролог'), true);
+    assert.equal(isStructuralActHeading('Эпилог'), true);
+    assert.equal(isStructuralActHeading('Интермедия 2'), true);
+    assert.equal(isStructuralActHeading('Действие первое'), true);
+    assert.equal(isStructuralActHeading('Акт IV'), true);
+    assert.equal(isStructuralActHeading('Сцена 1. Бланш'), false);
+    assert.equal(isStructuralActHeading('Акт 2, 1 часть, сц. 9'), false);
+  });
+
+  it('prefixes scenes with the picture they belong to', () => {
+    const anchors = [
+      { type: 'heading' as const, id: 'p1', text: 'КАРТИНА ПЕРВАЯ', index: 0 },
+      { type: 'heading' as const, id: 's1', text: 'Сцена 1. Юнис, Бланш.', index: 1 },
+      { type: 'heading' as const, id: 'p2', text: 'КАРТИНА ВТОРАЯ', index: 2 },
+      { type: 'heading' as const, id: 's5', text: 'Сцена 5. Стэнли, Стелла.', index: 3 },
+    ];
+    const grouped = listImportableScenesWithActGroups(anchors);
+    assert.deepEqual(
+      grouped.map((item) => formatImportSceneTitle(item.anchor.text, item.actGroup)),
+      [
+        'Картина первая. Сцена 1. Юнис, Бланш.',
+        'Картина вторая. Сцена 5. Стэнли, Стелла.',
+      ]
+    );
+    assert.equal(
+      formatImportSceneTitle('Сцена 38. Стелла (в исполнении актрисы Бланш).', 'Картина одиннадцатая'),
+      'Картина одиннадцатая. Сцена 38. Стелла (в исполнении актрисы Бланш).'
+    );
+  });
+});
 
 describe('parseActScene', () => {
   it('reads scene number from «Сцена N. Место»', () => {

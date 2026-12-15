@@ -1,5 +1,11 @@
 import { stripHtmlTags } from './scriptDocument';
-import { isImportableSceneHeading, isDocxAnchorHeading, matchScenesToDocAnchors, type DocTextAnchor } from './googleDocs';
+import {
+  isImportableSceneHeading,
+  isDocxAnchorHeading,
+  isStructuralActHeading,
+  matchScenesToDocAnchors,
+  type DocTextAnchor,
+} from './googleDocs';
 import { CHARACTER_CUE_LINE_RE, CHARACTER_DIALOGUE_INLINE_RE } from './scriptTextLines';
 import type { Scene } from '../types';
 
@@ -188,6 +194,7 @@ export function htmlToDocxParagraphs(html: string): DocxScriptParagraph[] {
 }
 
 function isParagraphSceneHeading(paragraph: DocxScriptParagraph): boolean {
+  if (isStructuralActHeading(paragraph.plainText)) return true;
   if (paragraph.isHeading && isDocxAnchorHeading(paragraph.plainText)) return true;
 
   return (

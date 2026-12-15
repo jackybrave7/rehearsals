@@ -253,15 +253,37 @@ export function isSceneLikeHeading(text: string): boolean {
   );
 }
 
-/** Заголовки уровня акта/действия — не отдельные сцены для репетиций. */
+const STRUCTURAL_ORDINAL = String.raw`(?:перв(?:ое|ый|ая)|втор(?:ое|ой|ая)|трет(?:ье|ий|ья)|четв[её]рт(?:ое|ый|ая)|пят(?:ое|ый|ая)|шест(?:ое|ой|ая)|седьм(?:ое|ой|ая)|восьм(?:ое|ой|ая)|девят(?:ое|ый|ая)|десят(?:ое|ый|ая)|одиннадцат(?:ое|ый|ая)|двенадцат(?:ое|ый|ая)|тринадцат(?:ое|ый|ая)|четырнадцат(?:ое|ый|ая)|пятнадцат(?:ое|ый|ая)|шестнадцат(?:ое|ый|ая)|семнадцат(?:ое|ый|ая)|восемнадцат(?:ое|ый|ая)|девятнадцат(?:ое|ый|ая)|двадцат(?:ое|ый|ая)|\d+|[IVXLC]+)`;
+
+const STRUCTURAL_NUMBERED_HEADING = new RegExp(
+  String.raw`^(?:акт|действие|картина|часть)\s+(?:№\s*)?${STRUCTURAL_ORDINAL}\s*\.?\s*$`,
+  'i'
+);
+
+const STRUCTURAL_BARE_HEADING = new RegExp(
+  String.raw`^(?:пролог|эпилог|интермедия)(?:\s+(?:№\s*)?${STRUCTURAL_ORDINAL})?\s*\.?\s*$`,
+  'i'
+);
+
+/** Заголовки уровня акта, действия, картины и похожих частей — не отдельные сцены. */
 export function isStructuralActHeading(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   if (/сц\.?\s*\d+/i.test(trimmed) || /^сцена\s+\d+/i.test(trimmed)) return false;
 
-  return /^(?:акт|действие)\s+(?:\d+|[IVXLC]+|первое|второе|третье|четв[её]ртое|пятое|шестое|седьмое|восьмое|девятое|десятое)\s*$/i.test(
-    trimmed
-  );
+  return STRUCTURAL_NUMBERED_HEADING.test(trimmed) || STRUCTURAL_BARE_HEADING.test(trimmed);
+}
+
+function formatStructuralLabel(text: string): string {
+  const trimmed = text.trim().replace(/[.:]\s*$/, '');
+  const letters = trimmed.replace(/[^A-Za-zА-Яа-яЁё]/g, '');
+  const isAllCaps = letters.length > 0 && letters === letters.toLocaleUpperCase('ru');
+  if (!isAllCaps) {
+    return trimmed.charAt(0).toLocaleUpperCase('ru') + trimmed.slice(1);
+  }
+  const lower = trimmed.toLocaleLowerCase('ru');
+  const cased = lower.charAt(0).toLocaleUpperCase('ru') + lower.slice(1);
+  return cased.replace(/\b([ivxlcdm]+)\b/gi, (token) => token.toUpperCase());
 }
 
 /** Заголовок, из которого можно создать сцену при импорте. */
@@ -288,7 +310,7 @@ export function resolveActGroupLabel(text: string): string | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
   if (isStructuralActHeading(trimmed)) {
-    return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+    return formatStructuralLabel(trimmed);
   }
   const actInTitle = trimmed.match(/^(Акт\s+\d+(?:,\s*\d+\s*часть)?)/i);
   return actInTitle?.[1] ?? null;
@@ -323,7 +345,13 @@ export function mapActGroupsToMatchedScenes(
 export function formatImportSceneTitle(anchorText: string, actGroup?: string | null): string {
   const text = anchorText.trim();
   if (!text) return text;
-  if (/акт|действие/i.test(text)) return text;
+  if (
+    /(?:^|[^\p{L}\p{N}])(?:акт|действие|картина|часть|пролог|эпилог|интермедия)(?![\p{L}])/iu.test(
+      text
+    )
+  ) {
+    return text;
+  }
   const group = actGroup?.trim();
   if (!group) return text;
   if (text.toLowerCase().startsWith(group.toLowerCase())) return text;
@@ -705,7 +733,7 @@ export function extractDocTextAnchorsFromGoogleHtml(html: string): DocTextAnchor
 
   for (const block of blocks) {
     const text = stripInlineHtml(block.innerHtml);
-    if (!text || !isImportableSceneHeading(text)) continue;
+    if (!text || !isDocxAnchorHeading(text)) continue;
 
     const id = block.id || `html.unlinked.${unlinkedIndex++}`;
     if (seenIds.has(id)) continue;
@@ -722,7 +750,7 @@ export function extractDocTextAnchorsFromGoogleHtml(html: string): DocTextAnchor
       const slice = html.slice(match.index, match.index + 1200);
       const textMatch = slice.match(/>([^<]{2,200})</);
       const text = textMatch ? stripInlineHtml(textMatch[1]) : '';
-      if (!text || !isImportableSceneHeading(text)) continue;
+      if (!text || !isDocxAnchorHeading(text)) continue;
       seenIds.add(id);
       anchors.push({ type: 'heading', id, text, index: index++ });
     }
@@ -745,7 +773,7 @@ export function extractSceneLearnTextFromGoogleHtml(html: string, anchorId: stri
     blocks.push({
       id,
       text,
-      isSceneHeading: Boolean(text && isImportableSceneHeading(text)),
+      isSceneHeading: Boolean(text && isDocxAnchorHeading(text)),
     });
   }
 
