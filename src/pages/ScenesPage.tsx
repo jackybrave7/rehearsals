@@ -757,16 +757,16 @@ export function ScenesPage() {
           {groupedScenes.map(({ group, scenes: groupScenes }) => (
             <section
               key={group}
-              className="rounded-2xl border border-gold/10 bg-surface/40"
+              className="overflow-hidden rounded-2xl border border-gold/10 bg-surface/40"
             >
-              <div className="flex flex-col gap-2 border-b border-gold/10 bg-background/30 px-3 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-3 sm:px-5">
+              <div className="flex flex-col gap-2 border-b border-gold/10 bg-background/40 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
                 <div>
-                  <h2 className="text-sm font-semibold text-gold-light">{group}</h2>
-                  <p className="text-xs text-muted">{groupScenes.length} сцен</p>
+                  <h2 className="text-base font-semibold tracking-tight text-gold-light">{group}</h2>
+                  <p className="mt-1 text-xs text-muted">{groupScenes.length} сцен</p>
                 </div>
                 <ActScriptLink play={activePlay} actGroup={group} compact />
               </div>
-              <div className="divide-y divide-gold/5">
+              <div className="divide-y divide-gold/10">
                 {groupScenes.map((scene) => {
                   const roles = getSceneRoles(state, scene);
                   const priority = scene.priority ?? 'medium';
@@ -775,14 +775,14 @@ export function ScenesPage() {
                   return (
                     <div
                       key={scene.id}
-                      className="group flex flex-col gap-2 px-3 py-3 transition-colors hover:bg-white/[0.02] sm:flex-row sm:items-start sm:gap-3 sm:px-4"
+                      className="group flex flex-col gap-4 px-4 py-6 transition-colors hover:bg-white/[0.02] sm:flex-row sm:items-start sm:gap-5 sm:px-5"
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-3">
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gold/10 text-xs font-bold text-gold">
                           {scene.number}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <h3 className="text-sm font-medium leading-snug text-white break-words">
+                          <h3 className="text-base font-medium leading-snug text-white break-words">
                             {getSceneShortLabel(scene)}
                           </h3>
                         <div className="mt-1 flex flex-wrap gap-1">

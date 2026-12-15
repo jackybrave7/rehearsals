@@ -7,6 +7,7 @@ import {
   extractSceneLearnTextFromGoogleHtml,
   findGoogleAnchorForScene,
   formatImportSceneTitle,
+  stripPicturePrefixFromSceneTitle,
   isStructuralActHeading,
   listImportableScenesWithActGroups,
   matchScenesToDocAnchors,
@@ -56,7 +57,7 @@ describe('structural play headings', () => {
     assert.equal(isStructuralActHeading('Акт 2, 1 часть, сц. 9'), false);
   });
 
-  it('prefixes scenes with the picture they belong to', () => {
+  it('keeps picture names out of scene titles', () => {
     const anchors = [
       { type: 'heading' as const, id: 'p1', text: 'КАРТИНА ПЕРВАЯ', index: 0 },
       { type: 'heading' as const, id: 's1', text: 'Сцена 1. Юнис, Бланш.', index: 1 },
@@ -65,15 +66,24 @@ describe('structural play headings', () => {
     ];
     const grouped = listImportableScenesWithActGroups(anchors);
     assert.deepEqual(
+      grouped.map((item) => item.actGroup),
+      ['Картина первая', 'Картина вторая']
+    );
+    assert.deepEqual(
       grouped.map((item) => formatImportSceneTitle(item.anchor.text, item.actGroup)),
-      [
-        'Картина первая. Сцена 1. Юнис, Бланш.',
-        'Картина вторая. Сцена 5. Стэнли, Стелла.',
-      ]
+      ['Сцена 1. Юнис, Бланш.', 'Сцена 5. Стэнли, Стелла.']
     );
     assert.equal(
       formatImportSceneTitle('Сцена 38. Стелла (в исполнении актрисы Бланш).', 'Картина одиннадцатая'),
-      'Картина одиннадцатая. Сцена 38. Стелла (в исполнении актрисы Бланш).'
+      'Сцена 38. Стелла (в исполнении актрисы Бланш).'
+    );
+    assert.equal(
+      stripPicturePrefixFromSceneTitle('Картина третья. Сцена 8. Стэнли, Митч.'),
+      'Сцена 8. Стэнли, Митч.'
+    );
+    assert.equal(
+      formatImportSceneTitle('Сцена 1 (Медведенко, Маша)', 'Действие первое'),
+      'Действие первое. Сцена 1 (Медведенко, Маша)'
     );
     assert.equal(
       getSceneActGroup({

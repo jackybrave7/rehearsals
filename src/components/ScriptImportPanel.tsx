@@ -14,8 +14,10 @@ import {
   parseScriptFileId,
 } from '../utils/scriptDocument';
 import {
+  extractLeadingStructuralGroup,
   formatImportSceneTitle,
   isGoogleDocsUrl,
+  stripPicturePrefixFromSceneTitle,
   isLikelyUploadedOfficeDoc,
   listImportableScenesWithActGroups,
   mapActAnchorsFromDocument,
@@ -81,7 +83,21 @@ export function ScriptImportPanel({ play, scenes, readOnly = false }: ScriptImpo
   );
 
   useEffect(() => {
-    if (readOnly || !fileId || scenes.length === 0) return;
+    if (readOnly || scenes.length === 0) return;
+
+    const cleaned = scenes.flatMap((scene) => {
+      const title = stripPicturePrefixFromSceneTitle(scene.title);
+      if (title === scene.title) return [];
+      const actGroup = scene.actGroup?.trim() || extractLeadingStructuralGroup(scene.title) || undefined;
+      return [{ ...scene, title, ...(actGroup ? { actGroup } : {}) }];
+    });
+    if (cleaned.length > 0) {
+      for (const scene of cleaned) {
+        dispatch({ type: 'UPDATE_SCENE', payload: scene });
+      }
+    }
+
+    if (!fileId) return;
     if (!scenes.every((scene) => getSceneActGroup(scene) === 'Сцены')) return;
     const key = `${play.id}:${fileId}`;
     if (structureAttemptKey.current === key) return;
@@ -98,10 +114,10 @@ export function ScriptImportPanel({ play, scenes, readOnly = false }: ScriptImpo
           const group = actGroups.get(match.sceneId);
           const scene = sceneById.get(match.sceneId);
           if (!group || !scene) return [];
-          const alreadyPrefixed = scene.title
-            .toLocaleLowerCase('ru')
-            .startsWith(group.toLocaleLowerCase('ru'));
-          const title = alreadyPrefixed ? scene.title : `${group}. ${scene.title}`;
+          const stripped = stripPicturePrefixFromSceneTitle(scene.title);
+          const title = /^(?:акт|действие)(?![\p{L}])/iu.test(group)
+            ? formatImportSceneTitle(stripped, group)
+            : stripped;
           if (scene.actGroup === group && scene.title === title) return [];
           return [{ ...scene, actGroup: group, title }];
         });

@@ -1,5 +1,5 @@
 import type { AppState, Scene } from '../types';
-import { extractLeadingStructuralGroup } from './googleDocs';
+import { extractLeadingStructuralGroup, stripPicturePrefixFromSceneTitle } from './googleDocs';
 import { compareScenesByScriptOrder } from './sceneNumbering';
 import { getSceneRoles } from '../store/selectors';
 
@@ -20,7 +20,7 @@ export function getSceneActGroup(scene: Scene): string {
 }
 
 export function getSceneShortLabel(scene: Scene): string {
-  return scene.title;
+  return stripPicturePrefixFromSceneTitle(scene.title);
 }
 
 /** «1 акт, 4 сцена» — для Telegram и экспорта */

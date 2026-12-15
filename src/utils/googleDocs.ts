@@ -274,6 +274,8 @@ export function isStructuralActHeading(text: string): boolean {
   return STRUCTURAL_NUMBERED_HEADING.test(trimmed) || STRUCTURAL_BARE_HEADING.test(trimmed);
 }
 
+const PICTURE_TITLE_PREFIX = /^(?:картина|часть|пролог|эпилог|интермедия)(?![\p{L}])/iu;
+
 /** «Картина первая. Сцена 1» → «Картина первая». Пусто, если в начале названия нет такой части. */
 export function extractLeadingStructuralGroup(title: string): string | null {
   const trimmed = title.trim();
@@ -289,6 +291,16 @@ export function extractLeadingStructuralGroup(title: string): string | null {
   const raw = numbered?.[0] ?? bare?.[0];
   if (!raw || !isStructuralActHeading(raw)) return null;
   return formatStructuralLabel(raw);
+}
+
+/** «Картина третья. Сцена 8. Стэнли» → «Сцена 8. Стэнли». Акт и действие в названии остаются. */
+export function stripPicturePrefixFromSceneTitle(title: string): string {
+  const trimmed = title.trim();
+  const group = extractLeadingStructuralGroup(trimmed);
+  if (!group || !PICTURE_TITLE_PREFIX.test(group)) return trimmed;
+  const rest = trimmed.slice(group.length).replace(/^[\s.:;—–-]+/, '').trim();
+  if (!/^(?:сцена|сц\.?)\s*\d+/i.test(rest)) return trimmed;
+  return rest;
 }
 
 function formatStructuralLabel(text: string): string {
@@ -371,6 +383,7 @@ export function formatImportSceneTitle(anchorText: string, actGroup?: string | n
   }
   const group = actGroup?.trim();
   if (!group) return text;
+  if (PICTURE_TITLE_PREFIX.test(group)) return text;
   if (text.toLowerCase().startsWith(group.toLowerCase())) return text;
   return `${group}. ${text}`;
 }
