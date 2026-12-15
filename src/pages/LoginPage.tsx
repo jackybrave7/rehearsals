@@ -38,6 +38,8 @@ export function LoginPage() {
   }, []);
 
   useEffect(() => {
+    const fromQuery = searchParams.get('email')?.trim();
+    if (fromQuery) setEmail(fromQuery);
     if (searchParams.get('verified') === '1') {
       setInfo('Email подтверждён. Теперь можно войти.');
       setMode('login');

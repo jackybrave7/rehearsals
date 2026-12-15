@@ -721,6 +721,7 @@ type Action =
   | { type: 'DELETE_CAST_ASSIGNMENT'; payload: string }
   | { type: 'ADD_ACTOR'; payload: Actor }
   | { type: 'UPDATE_ACTOR'; payload: Actor }
+  | { type: 'PATCH_ACTOR_UNAVAILABILITY'; payload: { actorId: string; unavailability: Actor['unavailability'] } }
   | { type: 'DELETE_ACTOR'; payload: string }
   | { type: 'ADD_SCENE'; payload: Scene }
   | { type: 'UPDATE_SCENE'; payload: Scene }
@@ -1019,6 +1020,15 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         actors: state.actors.map((a) =>
           a.id === action.payload.id ? action.payload : a
+        ),
+      };
+    case 'PATCH_ACTOR_UNAVAILABILITY':
+      return {
+        ...state,
+        actors: state.actors.map((actor) =>
+          actor.id === action.payload.actorId
+            ? { ...actor, unavailability: action.payload.unavailability }
+            : actor
         ),
       };
     case 'DELETE_ACTOR':
@@ -1346,6 +1356,7 @@ const READ_ONLY_NAV_ACTIONS = new Set<Action['type']>([
 
 const ACTOR_SELF_SERVICE_ACTIONS = new Set<Action['type']>([
   'PATCH_REHEARSAL_RSVP',
+  'PATCH_ACTOR_UNAVAILABILITY',
   'MERGE_REHEARSAL_ACTOR_NOTES',
   'ADD_REHEARSAL_ACTOR_NOTE',
   'UPDATE_REHEARSAL_ACTOR_NOTE',

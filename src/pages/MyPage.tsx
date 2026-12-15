@@ -359,8 +359,8 @@ export function MyPage() {
     try {
       const unavailability = await patchActorAvailability(theaterId, draftUnavailability);
       dispatch({
-        type: 'UPDATE_ACTOR',
-        payload: { ...linkedActor, unavailability },
+        type: 'PATCH_ACTOR_UNAVAILABILITY',
+        payload: { actorId: linkedActor.id, unavailability },
       });
       setAvailabilityOpen(false);
     } catch {
@@ -804,7 +804,15 @@ export function MyPage() {
           </span>
         </div>
 
-        <ActorAvailabilityCalendar actor={linkedActor} isZen={isZen} defaultView="month" />
+        <ActorAvailabilityCalendar
+          actor={
+            availabilityOpen
+              ? { ...linkedActor, unavailability: draftUnavailability }
+              : linkedActor
+          }
+          isZen={isZen}
+          defaultView="month"
+        />
       </section>
 
       <Modal
@@ -823,6 +831,11 @@ export function MyPage() {
         }
       >
         <div className="space-y-3">
+          <ActorAvailabilityCalendar
+            actor={{ ...linkedActor, unavailability: draftUnavailability }}
+            isZen={isZen}
+            defaultView="month"
+          />
           <p className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-sm leading-relaxed text-amber-100">
             Здесь отмечаются только дни, когда вы <strong>не можете</strong> на репетицию. Это не
             расписание занятий — свободные дни добавлять не нужно.
