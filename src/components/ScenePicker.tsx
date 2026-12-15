@@ -401,7 +401,7 @@ export function ScenePicker({
 
       {actGroups.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted">Действие:</span>
+          <span className="text-xs text-muted">Часть:</span>
           <button
             type="button"
             onClick={() => setActFilter(new Set())}

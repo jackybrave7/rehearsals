@@ -274,6 +274,23 @@ export function isStructuralActHeading(text: string): boolean {
   return STRUCTURAL_NUMBERED_HEADING.test(trimmed) || STRUCTURAL_BARE_HEADING.test(trimmed);
 }
 
+/** «Картина первая. Сцена 1» → «Картина первая». Пусто, если в начале названия нет такой части. */
+export function extractLeadingStructuralGroup(title: string): string | null {
+  const trimmed = title.trim();
+  const numbered = trimmed.match(
+    new RegExp(String.raw`^(?:акт|действие|картина|часть)\s+(?:№\s*)?${STRUCTURAL_ORDINAL}`, 'i')
+  );
+  const bare = trimmed.match(
+    new RegExp(
+      String.raw`^(?:пролог|эпилог|интермедия)(?:\s+(?:№\s*)?${STRUCTURAL_ORDINAL})?`,
+      'i'
+    )
+  );
+  const raw = numbered?.[0] ?? bare?.[0];
+  if (!raw || !isStructuralActHeading(raw)) return null;
+  return formatStructuralLabel(raw);
+}
+
 function formatStructuralLabel(text: string): string {
   const trimmed = text.trim().replace(/[.:]\s*$/, '');
   const letters = trimmed.replace(/[^A-Za-zА-Яа-яЁё]/g, '');

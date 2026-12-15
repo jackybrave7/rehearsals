@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileText, Loader2, RefreshCw, Upload } from 'lucide-react';
 import type { Play, Scene } from '../types';
@@ -24,6 +24,7 @@ import {
   resolvePlayGoogleDocsUrl,
 } from '../utils/googleDocs';
 import { enrichPlayDocumentMeta } from '../utils/googleDocs';
+import { getSceneActGroup } from '../utils/sceneLabels';
 import { DEFAULT_SCENE_REHEARSAL_MINUTES } from '../utils/sceneDefaults';
 import { buildSceneNumberUpdates, resolveSceneNumberFromTitle } from '../utils/sceneNumbering';
 import { resolveSceneTimingSettings } from '../utils/sceneTiming';
@@ -55,6 +56,7 @@ export function ScriptImportPanel({ play, scenes, readOnly = false }: ScriptImpo
   const { state, dispatch } = useRehearsalStore();
   const { isZen } = useDesign();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const structureAttemptKey = useRef<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -77,6 +79,55 @@ export function ScriptImportPanel({ play, scenes, readOnly = false }: ScriptImpo
     () => state.playRoles.filter((role) => role.playId === play.id && role.kind === 'character'),
     [play.id, state.playRoles]
   );
+
+  useEffect(() => {
+    if (readOnly || !fileId || scenes.length === 0) return;
+    if (!scenes.every((scene) => getSceneActGroup(scene) === 'Сцены')) return;
+    const key = `${play.id}:${fileId}`;
+    if (structureAttemptKey.current === key) return;
+    structureAttemptKey.current = key;
+
+    const scenesAtStart = scenes;
+    void (async () => {
+      try {
+        const { matches, anchors } = await parseScriptImport(fileId, scenesAtStart, characterRoles);
+        const actGroups = mapActGroupsToMatchedScenes(anchors, matches);
+        const actScriptAnchors = mapActAnchorsFromDocument(anchors);
+        const sceneById = new Map(scenesAtStart.map((scene) => [scene.id, scene]));
+        const updates = matches.flatMap((match) => {
+          const group = actGroups.get(match.sceneId);
+          const scene = sceneById.get(match.sceneId);
+          if (!group || !scene) return [];
+          const alreadyPrefixed = scene.title
+            .toLocaleLowerCase('ru')
+            .startsWith(group.toLocaleLowerCase('ru'));
+          const title = alreadyPrefixed ? scene.title : `${group}. ${scene.title}`;
+          if (scene.actGroup === group && scene.title === title) return [];
+          return [{ ...scene, actGroup: group, title }];
+        });
+        if (updates.length === 0) return;
+        for (const scene of updates) {
+          dispatch({ type: 'UPDATE_SCENE', payload: scene });
+        }
+        dispatch({
+          type: 'APPLY_SCENE_SCRIPT_ANCHORS',
+          payload: {
+            playId: play.id,
+            syncedAt: new Date().toISOString(),
+            importSource: 'file',
+            actScriptAnchors,
+            updates: matches.map((match) => ({
+              sceneId: match.sceneId,
+              scriptAnchor: match.anchor,
+              actGroup: actGroups.get(match.sceneId),
+            })),
+          },
+        });
+      } catch {
+        structureAttemptKey.current = null;
+      }
+    })();
+  }, [readOnly, fileId, play.id, scenes, characterRoles, dispatch]);
 
   const uploadScriptFile = async (file: File) => {
     if (readOnly) return;

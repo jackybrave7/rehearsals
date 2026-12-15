@@ -1,4 +1,5 @@
 import type { AppState, Scene } from '../types';
+import { extractLeadingStructuralGroup } from './googleDocs';
 import { compareScenesByScriptOrder } from './sceneNumbering';
 import { getSceneRoles } from '../store/selectors';
 
@@ -15,7 +16,7 @@ export function getSceneActGroup(scene: Scene): string {
   if (match) return match[0];
   const actionMatch = scene.title.match(ACTION_GROUP_RE);
   if (actionMatch) return actionMatch[0];
-  return 'Сцены';
+  return extractLeadingStructuralGroup(scene.title) ?? 'Сцены';
 }
 
 export function getSceneShortLabel(scene: Scene): string {

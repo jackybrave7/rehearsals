@@ -17,6 +17,7 @@ import {
   resolveSceneScriptUrl,
 } from './googleDocs';
 import { mergeMissingScenesFromImport } from './scriptDocument';
+import { getSceneActGroup } from './sceneLabels';
 import {
   compareScenesByScriptOrder,
   normalizeSceneNumbersFromTitles,
@@ -73,6 +74,27 @@ describe('structural play headings', () => {
     assert.equal(
       formatImportSceneTitle('Сцена 38. Стелла (в исполнении актрисы Бланш).', 'Картина одиннадцатая'),
       'Картина одиннадцатая. Сцена 38. Стелла (в исполнении актрисы Бланш).'
+    );
+    assert.equal(
+      getSceneActGroup({
+        id: 's1',
+        playId: 'play-1',
+        number: 1,
+        title: 'Картина первая. Сцена 1. Юнис, Бланш.',
+        status: 'not_started',
+      }),
+      'Картина первая'
+    );
+    assert.equal(
+      getSceneActGroup({
+        id: 's2',
+        playId: 'play-1',
+        number: 2,
+        title: 'Сцена 2. Бланш.',
+        status: 'not_started',
+        actGroup: 'Картина первая',
+      }),
+      'Картина первая'
     );
   });
 });
